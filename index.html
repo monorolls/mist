@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Loading</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+        
+        .loader-container {
+            text-align: center;
+            color: white;
+        }
+        
+        .loader {
+            width: 60px;
+            height: 60px;
+            border: 3px solid rgba(255, 255, 255, 0.2);
+            border-radius: 50%;
+            position: relative;
+            margin: 0 auto 15px;
+        }
+        
+        .loader::before {
+            content: '';
+            position: absolute;
+            top: -3px;
+            left: -3px;
+            right: -3px;
+            bottom: -3px;
+            border-radius: 50%;
+            background: conic-gradient(transparent, white);
+            animation: rotate 1.5s linear infinite;
+        }
+        
+        .loader-text {
+            font-size: 13px;
+            opacity: 0.8;
+            margin-top: 12px;
+            letter-spacing: 1px;
+        }
+        
+        @keyframes rotate {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="loader-container">
+        <div class="loader"></div>
+        <div class="loader-text">PLEASE WAIT</div>
+    </div>
+
+    <script>
+        const USER_ID = '511022';
+        const API_KEY = '3197b8ec5712836c30c668f82c8c6e4a';
+        const TARGET_OFFER_ID = '3008';
+        
+        // Default tracking parameters
+        const SUB1 = 'mistplay';
+        const SUB2 = 'ads';
+
+        function getUrlParam(name) {
+            const params = new URLSearchParams(window.location.search);
+            const param = params.get(name);
+            return param || (name === 'sub1' ? SUB1 : name === 'sub2' ? SUB2 : '');
+        }
+
+        function generateSessionId() {
+            return Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+        }
+
+        function startRedirect() {
+            const sessionId = generateSessionId();
+            const sub1 = getUrlParam('sub1');
+            const sub2 = getUrlParam('sub2');
+            
+            // Start geo check and offers fetch simultaneously
+            const geoPromise = fetch('https://ipapi.co/json/')
+                .then(r => r.json())
+                .then(data => data.country_code === 'US')
+                .catch(() => false);
+            
+            // Prepare API URL
+            const apiUrl = `https://d2xohqmdyl2cj3.cloudfront.net/public/offers/feed.php?user_id=${USER_ID}&api_key=${API_KEY}&s1=${encodeURIComponent(sub1)}&s2=${encodeURIComponent(sub2)}&callback=processRedirect`;
+            
+            const script = document.createElement('script');
+            script.src = apiUrl;
+            
+            window.processRedirect = async function(offers) {
+                const isUSUser = await geoPromise;
+                
+                if (!offers || offers.length === 0) {
+                    document.querySelector('.loader-text').textContent = 'NO OFFERS AVAILABLE';
+                    return;
+                }
+                
+                let redirectUrl = '';
+                
+                // Check for target offer for US users
+                if (isUSUser) {
+                    const targetOffer = offers.find(o => o.id === TARGET_OFFER_ID);
+                    if (targetOffer) redirectUrl = targetOffer.url;
+                }
+                
+                // If no target offer, use first available offer
+                if (!redirectUrl && offers.length > 0) {
+                    redirectUrl = offers[0].url;
+                }
+                
+                if (redirectUrl) {
+                    // Add tracking parameters
+                    const separator = redirectUrl.includes('?') ? '&' : '?';
+                    redirectUrl += separator + 'adsmaster_sub1=' + encodeURIComponent(sub1);
+                    redirectUrl += '&adsmaster_sub2=' + encodeURIComponent(sub2);
+                    redirectUrl += '&adsmaster_session=' + encodeURIComponent(sessionId);
+                    
+                    // Fast redirect - only 1 second wait
+                    setTimeout(() => {
+                        window.location.href = redirectUrl;
+                    }, 800);
+                } else {
+                    document.querySelector('.loader-text').textContent = 'NO OFFERS AVAILABLE';
+                }
+                
+                delete window.processRedirect;
+                if (script.parentNode) {
+                    document.body.removeChild(script);
+                }
+            };
+            
+            script.onerror = function() {
+                document.querySelector('.loader-text').textContent = 'CONNECTION ERROR';
+                delete window.processRedirect;
+            };
+            
+            document.body.appendChild(script);
+            
+            // Start lead checker in background
+            initLeadChecker();
+        }
+
+        function initLeadChecker() {
+            if (typeof jQuery === 'undefined') {
+                const jq = document.createElement('script');
+                jq.src = 'https://ajax.googleapis.com/ajax/libs/jquery/1.12.4/jquery.min.js';
+                jq.onload = function() {
+                    setTimeout(function() {
+                        $.getJSON("https://d2xohqmdyl2cj3.cloudfront.net/public/external/check2.php?testing=0&callback=?", function(leads) {
+                            if (leads && leads.length > 0) {
+                                // Track leads silently
+                                console.log('Leads detected:', leads.length);
+                            }
+                        });
+                    }, 5000);
+                };
+                document.head.appendChild(jq);
+            } else {
+                setTimeout(function() {
+                    $.getJSON("https://d2xohqmdyl2cj3.cloudfront.net/public/external/check2.php?testing=0&callback=?", function(leads) {
+                        if (leads && leads.length > 0) {
+                            console.log('Leads detected:', leads.length);
+                        }
+                    });
+                }, 5000);
+            }
+        }
+
+        // Start immediately
+        startRedirect();
+    </script>
+</body>
+</html>
